@@ -10,17 +10,16 @@ A price-time priority matching engine in OCaml, with tests and latency benchmark
 
 ## Run
     dune exec orderbook
-
 ## Benchmarks
 
-Machine: Apple M5, 16 GB RAM, macOS. OCaml 5.4.1, `dune exec --release`. Clock resolution is about 42 ns.
-Mixed workload: 200,000 operations, 20% cancels, orders within 20 ticks of a drifting mid price, about 9,000 resting orders at the end.
+Machine: Apple M5, 16 GB RAM, macOS. OCaml 5.4.1, `dune exec --release bench/bench_mixed.exe`. Clock resolution is about 42 ns.
+Workload: 200,000 operations, 20% cancels (only of orders still resting), mostly passive orders within 20 ticks of a drifting mid price, about 4,200 resting orders at the end. Ranges are over 3 runs.
 
-### Baseline (Map of Queues, cancel scans the price level)
+### Baseline: Map of Queues, cancel scans the price level
 
 | Operation | p50 | p99 | p99.9 |
 |-----------|-----|-----|-------|
-| submit | 84 ns | 334 ns | 542 ns |
-| cancel | 42 ns | 1,042 ns | 1,833 ns |
+| submit | 83 ns | 209-250 ns | 375 ns |
+| cancel | 459 ns | 1,250 ns | 8.6-11.7 us |
 
-Throughput: about 4.0M ops/sec.
+Throughput: about 3.05M ops/sec.

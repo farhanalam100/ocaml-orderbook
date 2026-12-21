@@ -1,0 +1,4 @@
+(executable
+ (public_name orderbook)
+ (name main)
+ (libraries orderbook))

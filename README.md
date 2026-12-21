@@ -4,7 +4,7 @@ A price-time priority matching engine in OCaml, with tests and latency benchmark
 
 ## Status
 - [x] Limit orders with partial fills
-- [ ] Cancel and market orders
+- [x] Cancel and market orders
 - [x] Tests (unit tests for matching)
 - [ ] Benchmarks
 

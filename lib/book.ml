@@ -46,3 +46,31 @@ let submit book (o : order) =
   let book, trades = match_order book o [] in
   let book = if o.qty > 0 then add book o else book in
   (book, trades)
+
+let cancel book ~side ~price ~id =
+  let levels = match side with Buy -> book.bids | Sell -> book.asks in
+  match Prices.find_opt price levels with
+  | None -> (book, false)
+  | Some q ->
+      let kept = Queue.create () in
+      let found = ref false in
+      Queue.iter
+        (fun (o : order) -> if o.id = id then found := true else Queue.add o kept)
+        q;
+      if not !found then (book, false)
+      else
+        let levels =
+          if Queue.is_empty kept then Prices.remove price levels
+          else Prices.add price kept levels
+        in
+        let book =
+          match side with
+          | Buy -> { book with bids = levels }
+          | Sell -> { book with asks = levels }
+        in
+        (book, true)
+
+(* A market order trades at any price; whatever is left over is dropped. *)
+let submit_market book (o : order) =
+  let price = match o.side with Buy -> max_int | Sell -> 0 in
+  match_order book { o with price } []

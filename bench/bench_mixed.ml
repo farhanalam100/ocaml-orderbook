@@ -17,7 +17,7 @@ let () =
   Random.init 11;
   let ov = Array.init 100_000 (fun _ -> let s = now () in ns s (now ())) in
   report "timer" ov;
-  let book = ref (Book.empty ()) in
+  let book = Book.empty () in
   let live = Array.make n dummy in
   let nlive = ref 0 in
   let sub_lat = Array.make n 0 and nsub = ref 0 in
@@ -43,24 +43,26 @@ let () =
       | None -> ()
       | Some o ->
         let s = now () in
-        let b, ok =
-          Book.cancel !book ~side:o.Types.side ~price:o.Types.price ~id:o.Types.id
-        in
+        let ok = Book.cancel book ~id:o.Types.id in
         can_lat.(!ncan) <- ns s (now ());
         incr ncan;
-        if not ok then incr missed;
-        book := b
+        if not ok then incr missed
     end else begin
       incr next_id;
       let side = if Random.bool () then Types.Buy else Types.Sell in
-      let price = if Random.int 8 = 0 then !mid + Random.int 41 - 20 else (match side with Types.Buy -> !mid - 1 - Random.int 20 | Types.Sell -> !mid + 1 + Random.int 20) in
+      let price =
+        if Random.int 8 = 0 then !mid + Random.int 41 - 20
+        else
+          (match side with
+           | Types.Buy -> !mid - 1 - Random.int 20
+           | Types.Sell -> !mid + 1 + Random.int 20)
+      in
       let o : Types.order =
         { id = !next_id; side; price; qty = 1 + Random.int 100 } in
       let s = now () in
-      let b, _ = Book.submit !book o in
+      ignore (Book.submit book o);
       sub_lat.(!nsub) <- ns s (now ());
       incr nsub;
-      book := b;
       if o.Types.qty > 0 then begin
         live.(!nlive) <- o;
         incr nlive
@@ -69,10 +71,14 @@ let () =
   done;
   let total_s = float_of_int (ns t0 (now ())) /. 1e9 in
   let depth levels =
-    Book.Prices.fold (fun _ q a -> Queue.fold (fun c (o : Types.order) -> if o.Types.qty > 0 then c + 1 else c) a q) levels 0 in
+    Book.Prices.fold
+      (fun _ q a ->
+        Queue.fold (fun c (o : Types.order) -> if o.Types.qty > 0 then c + 1 else c) a q)
+      levels 0
+  in
   Printf.printf "ops/sec: %.0f   resting orders at end: %d   failed cancels (should be 0): %d\n"
     (float_of_int (!nsub + !ncan) /. total_s)
-    (depth !book.Book.bids + depth !book.Book.asks)
+    (depth book.Book.bids + depth book.Book.asks)
     !missed;
   report "submit" (Array.sub sub_lat 0 !nsub);
   report "cancel" (Array.sub can_lat 0 !ncan)

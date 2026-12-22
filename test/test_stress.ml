@@ -37,18 +37,18 @@ let fail step msg =
 
 let total levels =
   Book.Prices.fold
-    (fun _ q acc -> Queue.fold (fun a (o : Types.order) -> a + o.qty) acc q)
+    (fun _ q acc ->
+      Queue.fold (fun a (o : Types.order) -> a + o.qty) acc q)
     levels 0
 
 let () =
   Random.init 42;
-  let book = ref (Book.empty ()) and resting = ref [] in
+  let book = Book.empty () and resting = ref [] in
   let live = ref [] and next_id = ref 0 and trade_count = ref 0 in
   for step = 1 to 5000 do
     if Random.int 5 = 0 && !live <> [] then begin
-      let id, side, price = List.nth !live (Random.int (List.length !live)) in
-      let b, ok = Book.cancel !book ~side ~price ~id in
-      book := b;
+      let id = List.nth !live (Random.int (List.length !live)) in
+      let ok = Book.cancel book ~id in
       let present = List.exists (fun r -> r.id = id) !resting in
       resting := List.filter (fun r -> r.id <> id) !resting;
       if ok <> present then fail step "cancel result differs from reference"
@@ -59,25 +59,23 @@ let () =
       let side = if Random.bool () then Types.Buy else Types.Sell in
       let price = 95 + Random.int 11 and qty = 1 + Random.int 10 in
       let o : Types.order = { id; side; price; qty } in
-      let b, ts = Book.submit !book o in
-      book := b;
+      let ts = Book.submit book o in
       let got =
         List.map (fun (t : Types.trade) -> (t.maker_id, t.taker_id, t.price, t.qty)) ts
       in
       let want = model_submit resting step id side price qty in
       if got <> want then fail step "trades differ from reference";
       trade_count := !trade_count + List.length got;
-      live := (id, side, price) :: !live
+      live := id :: !live
     end;
-    let b = !book in
-    (match Book.Prices.max_binding_opt b.Book.bids, Book.best_ask b with
+    (match Book.best_bid book, Book.best_ask book with
      | Some (bp, _), Some (ap, _) when bp >= ap -> fail step "book is crossed"
      | _ -> ());
-    if Book.Prices.exists (fun _ q -> Queue.is_empty q) b.Book.bids
-       || Book.Prices.exists (fun _ q -> Queue.is_empty q) b.Book.asks
+    if Book.Prices.exists (fun _ q -> Queue.is_empty q) book.Book.bids
+       || Book.Prices.exists (fun _ q -> Queue.is_empty q) book.Book.asks
     then fail step "empty price level left in book";
     let model_total = List.fold_left (fun a r -> a + r.q) 0 !resting in
-    if total b.Book.bids + total b.Book.asks <> model_total then
+    if total book.Book.bids + total book.Book.asks <> model_total then
       fail step "resting quantity differs from reference"
   done;
   Printf.printf "PASS  stress: 5000 random steps, %d trades match reference\n"

@@ -3,11 +3,9 @@ open Orderbook
 let o id side price qty : Types.order = { id; side; price; qty }
 
 let run orders =
-  List.fold_left
-    (fun (book, acc) ord ->
-      let book, ts = Book.submit book ord in
-      (book, acc @ ts))
-    ((Book.empty ()), []) orders
+  let book = Book.empty () in
+  let trades = List.concat_map (fun ord -> Book.submit book ord) orders in
+  (book, trades)
 
 let tuples ts =
   List.map (fun (t : Types.trade) -> (t.maker_id, t.taker_id, t.price, t.qty)) ts
@@ -16,7 +14,7 @@ let best_ask_qty book =
   match Book.best_ask book with Some (_, q) -> (Queue.peek q).qty | None -> 0
 
 let best_bid book =
-  match Book.Prices.max_binding_opt book.Book.bids with
+  match Book.best_bid book with
   | Some (p, q) -> Some (p, (Queue.peek q).qty)
   | None -> None
 

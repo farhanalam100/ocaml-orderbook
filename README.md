@@ -34,3 +34,13 @@ Cancel looks the order up in a hash table (id to order) and marks it dead; the m
 | submit | 83 ns / 209-250 ns / 375 ns | 125 ns / 417 ns / 750 ns |
 
 Throughput: about 3.05M to 3.4M ops/sec (3 runs each). Cancel tail latency drops about 10x; submit is slower because each resting order is also inserted into the hash table. All unit tests and the randomised test against the reference matcher pass.
+
+### Design: a mutable book with an explicit contract
+
+- A `Book.t` is single-threaded and mutable. `submit` and `cancel` change it in place; `submit` returns the trades.
+- The book owns every order passed to `submit`: it reduces `qty` as the order trades, so callers must not reuse an order record.
+- A cancelled order is marked dead (`qty = 0`) and removed lazily. Invariants, checked by the randomised test: the front of every queue is a live order, and no price level is empty.
+
+### Optimisation 2: mutable book (correctness change, not a speed-up)
+
+Latency is unchanged within the clock resolution (submit p50 125 ns, p99 416-417 ns; cancel p50 166 ns, p99 375-417 ns). Throughput is 3.45-3.53M ops/sec over 9 runs, about 2% above the previous version. Maximum latencies are about 665 us for submit and 340-400 us for cancel, probably garbage-collector pauses, which is the next thing to investigate.

@@ -1,3 +1,3 @@
-(executables
- (names bench bench_mixed)
+(executable
+ (name bench_mixed)
  (libraries orderbook mtime.clock.os))

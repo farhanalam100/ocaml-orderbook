@@ -44,3 +44,7 @@ Throughput: about 3.05M to 3.4M ops/sec (3 runs each). Cancel tail latency drops
 ### Optimisation 2: mutable book (correctness change, not a speed-up)
 
 Latency is unchanged within the clock resolution (submit p50 125 ns, p99 416-417 ns; cancel p50 166 ns, p99 375-417 ns). Throughput is 3.45-3.53M ops/sec over 9 runs, about 2% above the previous version. Maximum latencies are about 665 us for submit and 340-400 us for cancel, probably garbage-collector pauses, which is the next thing to investigate.
+
+### Investigation: tail-latency spikes
+
+Maximum latencies of about 0.3-0.7 ms appear in every run. In the default configuration, 24 of 160,449 submits (0.015%) and 2 of 39,551 cancels took over 100 us, spread across the run rather than at start-up, alongside 39 minor and 9 major GC collections. Giving the minor heap 32 MB (`OCAMLRUNPARAM=s=4M`) cut collections to 4 minor and 3 major and slow submits to 2, but those pauses grew to about 3.7 ms and p99.9 submit latency rose from 708 ns to 2,416 ns, so the default minor heap is kept. The spikes are too rare to affect p99.9. Removing them would need allocating less per operation (for example an array-based price ladder instead of a Map), which is future work.

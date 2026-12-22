@@ -1,5 +1,7 @@
 # ocaml-orderbook
 
+[![CI](https://github.com/farhanalam100/ocaml-orderbook/actions/workflows/ci.yml/badge.svg)](https://github.com/farhanalam100/ocaml-orderbook/actions/workflows/ci.yml)
+
 A price-time priority limit order book and matching engine in OCaml, with tests and latency benchmarks.
 
 Orders match by best price first, then by arrival time. It handles limit orders, market orders, partial fills and cancels for a single instrument, and is tested against an independent reference matcher. See [WRITEUP.md](WRITEUP.md) for the performance case study.
@@ -58,7 +60,7 @@ Workload: 200,000 operations, 20% cancels (only of orders still resting), mostly
 | Order-id index + lazy deletion | 125 / 417 / 750 ns | 166 / 416-417 / 875-1,000 ns | about 3.4M ops/s |
 | Explicitly mutable book (current) | 125 / 416-417 / 708-750 ns | 166 / 375-417 / 710-1,500 ns | 3.45-3.55M ops/s |
 
-The id index cuts cancel tail latency about 10x. Submit gets slower, because each resting order is also inserted into a hash table, but overall throughput rises about 11%. The mutable-book change was about an honest API rather than speed; latency is unchanged within clock resolution.
+The id index cuts cancel tail latency about 10x. Submit gets slower, because each resting order is also inserted into a hash table, but overall throughput rises about 11%. The mutable-book change was made for an honest API, not for speed; latency is unchanged within clock resolution.
 
 An earlier version of the benchmark made cancels look cheap: it cancelled orders that had already traded, and it kept only about 50 orders resting. Both were fixed before the numbers above were taken.
 

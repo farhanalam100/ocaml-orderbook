@@ -17,7 +17,7 @@ let () =
   Random.init 11;
   let ov = Array.init 100_000 (fun _ -> let s = now () in ns s (now ())) in
   report "timer" ov;
-  let book = ref Book.empty in
+  let book = ref (Book.empty ()) in
   let live = Array.make n dummy in
   let nlive = ref 0 in
   let sub_lat = Array.make n 0 and nsub = ref 0 in
@@ -69,7 +69,7 @@ let () =
   done;
   let total_s = float_of_int (ns t0 (now ())) /. 1e9 in
   let depth levels =
-    Book.Prices.fold (fun _ q a -> a + Queue.length q) levels 0 in
+    Book.Prices.fold (fun _ q a -> Queue.fold (fun c (o : Types.order) -> if o.Types.qty > 0 then c + 1 else c) a q) levels 0 in
   Printf.printf "ops/sec: %.0f   resting orders at end: %d   failed cancels (should be 0): %d\n"
     (float_of_int (!nsub + !ncan) /. total_s)
     (depth !book.Book.bids + depth !book.Book.asks)

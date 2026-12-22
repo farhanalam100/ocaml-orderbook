@@ -13,7 +13,7 @@ let () =
         ({ id = i + 1; side; price = 95 + Random.int 11; qty = 1 + Random.int 10 }
           : Types.order))
   in
-  let book = ref Book.empty in
+  let book = ref (Book.empty ()) in
   for i = 0 to warmup - 1 do
     book := fst (Book.submit !book orders.(i))
   done;

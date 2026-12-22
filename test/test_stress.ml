@@ -42,7 +42,7 @@ let total levels =
 
 let () =
   Random.init 42;
-  let book = ref Book.empty and resting = ref [] in
+  let book = ref (Book.empty ()) and resting = ref [] in
   let live = ref [] and next_id = ref 0 and trade_count = ref 0 in
   for step = 1 to 5000 do
     if Random.int 5 = 0 && !live <> [] then begin

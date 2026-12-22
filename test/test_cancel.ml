@@ -9,7 +9,7 @@ let check name ok =
 let makers ts = List.map (fun (t : Types.trade) -> t.maker_id) ts
 
 let () =
-  let book, _ = Book.submit Book.empty (o 1 Sell 100 5) in
+  let book, _ = Book.submit (Book.empty ()) (o 1 Sell 100 5) in
   let book, _ = Book.submit book (o 2 Sell 100 5) in
 
   let book, ok = Book.cancel book ~side:Sell ~price:100 ~id:1 in

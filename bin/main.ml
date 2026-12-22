@@ -2,7 +2,7 @@ open Orderbook
 let () =
   let sell : Types.order = { id = 1; side = Sell; price = 100; qty = 10 } in
   let buy : Types.order = { id = 2; side = Buy; price = 101; qty = 4 } in
-  let book, _ = Book.submit Book.empty sell in
+  let book, _ = Book.submit (Book.empty ()) sell in
   let book, trades = Book.submit book buy in
   List.iter
     (fun (t : Types.trade) ->

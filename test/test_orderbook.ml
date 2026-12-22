@@ -7,7 +7,7 @@ let run orders =
     (fun (book, acc) ord ->
       let book, ts = Book.submit book ord in
       (book, acc @ ts))
-    (Book.empty, []) orders
+    ((Book.empty ()), []) orders
 
 let tuples ts =
   List.map (fun (t : Types.trade) -> (t.maker_id, t.taker_id, t.price, t.qty)) ts

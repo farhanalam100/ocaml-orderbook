@@ -12,21 +12,39 @@ type t = {
   mutable bids : order Queue.t Prices.t;
   mutable asks : order Queue.t Prices.t;
   index : (int, order) Hashtbl.t;  (* id -> resting order *)
+  mutable dead : int;  (* cancelled orders still sitting in queues *)
 }
 
 let empty () =
-  { bids = Prices.empty; asks = Prices.empty; index = Hashtbl.create 4096 }
+  { bids = Prices.empty; asks = Prices.empty; index = Hashtbl.create 4096; dead = 0 }
 
 let best_bid book = Prices.max_binding_opt book.bids
 let best_ask book = Prices.min_binding_opt book.asks
 
 (* Drop cancelled orders (qty = 0) from the front of a queue. *)
-let rec clean_head q =
+let rec clean_head book q =
   match Queue.peek_opt q with
   | Some (o : order) when o.qty = 0 ->
       ignore (Queue.pop q);
-      clean_head q
+      book.dead <- book.dead - 1;
+      clean_head book q
   | _ -> ()
+
+(* Rebuild every queue without its cancelled orders. Cancelled orders that are
+   not at the front of a queue are otherwise never freed, so a long run of
+   place-then-cancel behind one resting order would grow memory without bound. *)
+let compact book =
+  let rebuild levels =
+    Prices.filter_map
+      (fun _ q ->
+        let kept = Queue.create () in
+        Queue.iter (fun (o : order) -> if o.qty > 0 then Queue.add o kept) q;
+        if Queue.is_empty kept then None else Some kept)
+      levels
+  in
+  book.bids <- rebuild book.bids;
+  book.asks <- rebuild book.asks;
+  book.dead <- 0
 
 let add book (order : order) =
   let enqueue level =
@@ -65,7 +83,7 @@ let rec match_order book (o : order) trades =
         if maker.qty = 0 then begin
           ignore (Queue.pop q);
           Hashtbl.remove book.index maker.id;
-          clean_head q
+          clean_head book q
         end;
         if Queue.is_empty q then remove_level book o price;
         match_order book o (trade :: trades)
@@ -84,16 +102,20 @@ let cancel book ~id =
   | Some (o : order) ->
       Hashtbl.remove book.index id;
       o.qty <- 0;
+      book.dead <- book.dead + 1;
       let levels = match o.side with Buy -> book.bids | Sell -> book.asks in
       (match Prices.find_opt o.price levels with
        | None -> ()
        | Some q ->
-           clean_head q;
+           clean_head book q;
            if Queue.is_empty q then begin
              match o.side with
              | Buy -> book.bids <- Prices.remove o.price levels
              | Sell -> book.asks <- Prices.remove o.price levels
            end);
+      (* Compact once dead orders outnumber live ones: O(n) work, but at most
+         once per n cancels, so cancel stays O(1) amortised. *)
+      if book.dead > 1024 && book.dead > Hashtbl.length book.index then compact book;
       true
 
 (* A market order trades at any price; whatever is left over is dropped.
@@ -101,3 +123,17 @@ let cancel book ~id =
 let submit_market book (o : order) =
   let price = match o.side with Buy -> max_int | Sell -> 0 in
   match_order book { o with price } []
+
+(* Safe entry point: rejects an id that is already resting in the book, which
+   would otherwise overwrite the index entry and make the old order impossible
+   to cancel. [submit] stays unchecked for callers that guarantee unique ids. *)
+let submit_checked book (o : order) =
+  if Hashtbl.mem book.index o.id then Error `Duplicate_id
+  else Ok (submit book o)
+
+(* Number of orders physically held in queues, live or cancelled (for tests). *)
+let queued_orders book =
+  let count levels =
+    Prices.fold (fun _ q acc -> acc + Queue.length q) levels 0
+  in
+  count book.bids + count book.asks

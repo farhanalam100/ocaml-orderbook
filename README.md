@@ -4,7 +4,7 @@
 
 A price-time priority limit order book and matching engine in OCaml, with tests and latency benchmarks.
 
-Orders match by best price first, then by arrival time. It handles limit orders, market orders, partial fills and cancels for a single instrument, and is tested against an independent reference matcher. See [WRITEUP.md](WRITEUP.md) for the performance case study.
+Orders match by best price first, then by arrival time. It handles limit orders, market orders, partial fills and cancels for a single instrument, and is tested against a simple reference matcher. See [WRITEUP.md](WRITEUP.md) for the performance case study.
 
 ## Quick start
 
@@ -13,7 +13,7 @@ Orders match by best price first, then by arrival time. It handles limit orders,
     dune test
     dune exec orderbook -- examples/demo.txt
 
-(`mtime` is only needed for the benchmark.) The program reads one command per line, and `#` starts a comment. With no file argument it reads stdin:
+The program reads one command per line, and `#` starts a comment. With no file argument it reads stdin:
 
     LIMIT <id> <BUY|SELL> <price> <qty>
     MARKET <id> <BUY|SELL> <qty>

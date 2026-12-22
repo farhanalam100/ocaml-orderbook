@@ -81,3 +81,12 @@ Maximum latencies of about 0.3-0.7 ms appear in every run. In the default config
 - Journal every order and recover by replaying the log.
 - TCP gateway and risk checks.
 - Array-based price ladder to cut allocation.
+
+## License
+
+Licensed under either of
+
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+
+at your option.

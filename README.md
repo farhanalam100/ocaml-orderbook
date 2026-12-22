@@ -1,62 +1,81 @@
 # ocaml-orderbook
 
-A price-time priority matching engine in OCaml, with tests and latency benchmarks.
+A price-time priority limit order book and matching engine in OCaml, with tests and latency benchmarks.
 
-## Status
-- [x] Limit orders with partial fills
-- [x] Cancel and market orders
-- [x] Tests: unit tests plus randomised testing against a reference matcher
-- [ ] Benchmarks
+Orders match by best price first, then by arrival time. It handles limit orders, market orders, partial fills and cancels for a single instrument, and is tested against an independent reference matcher. See [WRITEUP.md](WRITEUP.md) for the performance case study.
 
-## Run
-    dune exec orderbook
-## Benchmarks
+## Quick start
 
-Machine: Apple M5, 16 GB RAM, macOS. OCaml 5.4.1, `dune exec --release bench/bench_mixed.exe`. Clock resolution is about 42 ns.
-Workload: 200,000 operations, 20% cancels (only of orders still resting), mostly passive orders within 20 ticks of a drifting mid price, about 4,200 resting orders at the end. Ranges are over 3 runs.
-
-### Baseline: Map of Queues, cancel scans the price level
-
-| Operation | p50 | p99 | p99.9 |
-|-----------|-----|-----|-------|
-| submit | 83 ns | 209-250 ns | 375 ns |
-| cancel | 459 ns | 1,250 ns | 8.6-11.7 us |
-
-Throughput: about 3.05M ops/sec.
-
-### Optimisation 1: order-ID index with lazy deletion
-
-Cancel looks the order up in a hash table (id to order) and marks it dead; the matcher skips dead orders at the front of a queue. No price-level scan.
-
-| Operation | Baseline p50 / p99 / p99.9 | After p50 / p99 / p99.9 |
-|-----------|----------------------------|-------------------------|
-| cancel | 459 ns / 1,250 ns / 8.6-11.7 us | 166 ns / 416 ns / 875-1,000 ns |
-| submit | 83 ns / 209-250 ns / 375 ns | 125 ns / 417 ns / 750 ns |
-
-Throughput: about 3.05M to 3.4M ops/sec (3 runs each). Cancel tail latency drops about 10x; submit is slower because each resting order is also inserted into the hash table. All unit tests and the randomised test against the reference matcher pass.
-
-### Design: a mutable book with an explicit contract
-
-- A `Book.t` is single-threaded and mutable. `submit` and `cancel` change it in place; `submit` returns the trades.
-- The book owns every order passed to `submit`: it reduces `qty` as the order trades, so callers must not reuse an order record.
-- A cancelled order is marked dead (`qty = 0`) and removed lazily. Invariants, checked by the randomised test: the front of every queue is a live order, and no price level is empty.
-
-### Optimisation 2: mutable book (correctness change, not a speed-up)
-
-Latency is unchanged within the clock resolution (submit p50 125 ns, p99 416-417 ns; cancel p50 166 ns, p99 375-417 ns). Throughput is 3.45-3.53M ops/sec over 9 runs, about 2% above the previous version. Maximum latencies are about 665 us for submit and 340-400 us for cancel, probably garbage-collector pauses, which is the next thing to investigate.
-
-### Investigation: tail-latency spikes
-
-Maximum latencies of about 0.3-0.7 ms appear in every run. In the default configuration, 24 of 160,449 submits (0.015%) and 2 of 39,551 cancels took over 100 us, spread across the run rather than at start-up, alongside 39 minor and 9 major GC collections. Giving the minor heap 32 MB (`OCAMLRUNPARAM=s=4M`) cut collections to 4 minor and 3 major and slow submits to 2, but those pauses grew to about 3.7 ms and p99.9 submit latency rose from 708 ns to 2,416 ns, so the default minor heap is kept. The spikes are too rare to affect p99.9. Removing them would need allocating less per operation (for example an array-based price ladder instead of a Map), which is future work.
-
-## Usage
-
+    opam install dune mtime
+    dune build
+    dune test
     dune exec orderbook -- examples/demo.txt
 
-Input is one command per line (`#` starts a comment); with no file argument it reads stdin:
+(`mtime` is only needed for the benchmark.) The program reads one command per line, and `#` starts a comment. With no file argument it reads stdin:
 
     LIMIT <id> <BUY|SELL> <price> <qty>
     MARKET <id> <BUY|SELL> <qty>
     CANCEL <id>
 
 Output is one `TRADE` line per fill, a result line per `CANCEL`, and the best bid and ask at the end. Order ids must be unique; bad lines are reported with their line number and skipped.
+
+Example: Asha and Bilal each sell 5 at 100, then Chen buys 7 at up to 101. Chen gets 5 from Asha (she was first) and 2 from Bilal, both at the resting price of 100.
+
+    $ dune exec orderbook -- examples/demo.txt
+    TRADE maker=1 taker=3 price=100 qty=5
+    TRADE maker=2 taker=3 price=100 qty=2
+    CANCEL 4 ok
+    CANCEL 99 unknown
+    TRADE maker=2 taker=5 price=100 qty=2
+    best bid: none
+    best ask: 100 x 1
+
+## How it works
+
+- Each side of the book is a `Map` from price (integer ticks) to a FIFO `Queue` of orders. A hash table maps order id to the resting order.
+- A new order matches against the best opposite price while it crosses. Trades execute at the resting (maker) order's price. Unfilled quantity rests in the book; market orders drop it.
+- Cancel looks the order up by id and marks it dead (`qty = 0`). Dead orders are skipped lazily when they reach the front of a queue.
+- Contract: a book is single-threaded and mutable. It owns the orders passed to `submit` (it reduces their `qty`), so callers must not reuse them. Invariants: the front of every queue is a live order, and no price level is empty.
+
+## Testing
+
+`dune test` runs 15 checks:
+
+- Unit tests for partial fills, sweeps across price levels with time priority, non-crossing orders, leftover quantity, cancels and market orders.
+- A randomised test: 5,000 random orders and cancels go to the book and to a deliberately simple reference matcher. After every step it checks that the trades are identical, the book is never crossed, no empty price level remains, and the resting quantity matches the reference.
+
+The reference matcher is what made the optimisations below safe to attempt.
+
+## Benchmarks
+
+Machine: Apple M5, 16 GB RAM, macOS. OCaml 5.4.1, `dune exec --release bench/bench_mixed.exe`. Clock resolution is about 42 ns, so one-tick differences are not meaningful.
+
+Workload: 200,000 operations, 20% cancels (only of orders still resting), mostly passive orders within 20 ticks of a drifting mid price, about 4,200 resting orders at the end. Ranges are over repeated runs.
+
+| Version | submit p50 / p99 / p99.9 | cancel p50 / p99 / p99.9 | Throughput |
+|---|---|---|---|
+| Baseline: cancel scans the price level | 83 / 209-250 / 375 ns | 459 / 1,250 / 8,600-11,700 ns | about 3.05M ops/s |
+| Order-id index + lazy deletion | 125 / 417 / 750 ns | 166 / 416-417 / 875-1,000 ns | about 3.4M ops/s |
+| Explicitly mutable book (current) | 125 / 416-417 / 708-750 ns | 166 / 375-417 / 710-1,500 ns | 3.45-3.55M ops/s |
+
+The id index cuts cancel tail latency about 10x. Submit gets slower, because each resting order is also inserted into a hash table, but overall throughput rises about 11%. The mutable-book change was about an honest API rather than speed; latency is unchanged within clock resolution.
+
+An earlier version of the benchmark made cancels look cheap: it cancelled orders that had already traded, and it kept only about 50 orders resting. Both were fixed before the numbers above were taken.
+
+### Tail-latency spikes
+
+Maximum latencies of about 0.3-0.7 ms appear in every run. In the default configuration, 24 of 160,449 submits (0.015%) and 2 of 39,551 cancels took over 100 us, spread across the run rather than at start-up, alongside 39 minor and 9 major GC collections. Giving the minor heap 32 MB (`OCAMLRUNPARAM=s=4M`) cut collections to 4 minor and 3 major and slow submits to 2, but those pauses grew to about 3.7 ms and p99.9 submit latency rose from 708 ns to 2,416 ns, so the default minor heap is kept. The spikes are too rare to affect p99.9. Removing them would need allocating less per operation (for example an array-based price ladder instead of a Map).
+
+## Limitations
+
+- One instrument, one thread; no persistence, networking or risk checks.
+- Prices are positive integer ticks; quantities are positive integers.
+- Order ids must be unique (the command-line program enforces this; the library assumes it).
+- A cancelled order stays in memory until it reaches the front of its queue.
+- Maximum latencies include occasional garbage-collector pauses (see above).
+
+## Roadmap
+
+- Journal every order and recover by replaying the log.
+- TCP gateway and risk checks.
+- Array-based price ladder to cut allocation.

@@ -137,3 +137,34 @@ let queued_orders book =
     Prices.fold (fun _ q acc -> acc + Queue.length q) levels 0
   in
   count book.bids + count book.asks
+
+(* Immediate-or-cancel: trade whatever crosses at the limit price or better,
+   then cancel the rest. Nothing rests in the book. Like submit, this reduces
+   o.qty, so afterwards o.qty is the unfilled (cancelled) quantity. *)
+let submit_ioc book (o : order) = match_order book o []
+
+(* Quantity that an order could trade right now at its limit price or better.
+   Stops counting as soon as it has enough. Cancelled orders have qty = 0, so
+   they add nothing. *)
+let available book (o : order) =
+  let levels =
+    match o.side with
+    | Buy -> Prices.to_seq book.asks
+    | Sell -> Prices.to_rev_seq book.bids
+  in
+  let rec go seq acc =
+    if acc >= o.qty then acc
+    else
+      match seq () with
+      | Seq.Nil -> acc
+      | Seq.Cons ((price, q), rest) ->
+          if crosses o price then
+            go rest (Queue.fold (fun a (m : order) -> a + m.qty) acc q)
+          else acc
+  in
+  go levels 0
+
+(* Fill-or-kill: trade the whole quantity immediately, or do nothing at all.
+   On a kill the book is unchanged and o.qty is left as it was. *)
+let submit_fok book (o : order) =
+  if available book o >= o.qty then match_order book o [] else []

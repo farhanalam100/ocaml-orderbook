@@ -1,0 +1,6 @@
+# Immediate-or-cancel and fill-or-kill
+LIMIT 1 SELL 100 5
+LIMIT 2 SELL 101 5
+IOC 3 BUY 100 8
+FOK 4 BUY 101 8
+FOK 5 BUY 101 5

@@ -23,15 +23,24 @@ let process book seen line_no line =
   match words with
   | [] -> ()
   | w :: _ when w.[0] = '#' -> ()
-  | [ "LIMIT"; id; side; price; qty ] -> (
+  | [ (("LIMIT" | "IOC" | "FOK") as cmd); id; side; price; qty ] -> (
       match
         (int_of_string_opt id, side_of_string side,
          int_of_string_opt price, int_of_string_opt qty)
       with
       | Some id, Some side, Some price, Some qty when price > 0 && qty > 0 ->
-          if fresh seen line_no id then
-            List.iter print_trade (Book.submit book { id; side; price; qty })
-      | _ -> error line_no "bad LIMIT order")
+          if fresh seen line_no id then begin
+            let o : Types.order = { id; side; price; qty } in
+            match cmd with
+            | "LIMIT" -> List.iter print_trade (Book.submit book o)
+            | "IOC" ->
+                List.iter print_trade (Book.submit_ioc book o);
+                if o.qty > 0 then Printf.printf "EXPIRED %d qty=%d\n" id o.qty
+            | _ ->
+                List.iter print_trade (Book.submit_fok book o);
+                if o.qty > 0 then Printf.printf "KILLED %d\n" id
+          end
+      | _ -> error line_no ("bad " ^ cmd ^ " order"))
   | [ "MARKET"; id; side; qty ] -> (
       match (int_of_string_opt id, side_of_string side, int_of_string_opt qty) with
       | Some id, Some side, Some qty when qty > 0 ->

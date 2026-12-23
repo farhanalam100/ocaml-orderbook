@@ -1,52 +1,9 @@
 open Orderbook
-
-(* Naive reference matcher: a plain list, sorted on every order. *)
-type rest = { seq : int; id : int; side : Types.side; price : int; mutable q : int }
-
-type kind = Gtc | Ioc | Fok
-
-let model_submit resting seq id side price qty kind =
-  let eligible r =
-    r.side <> side && r.q > 0
-    && (match side with Types.Buy -> r.price <= price | Types.Sell -> r.price >= price)
-  in
-  let order a b =
-    let pc =
-      match side with
-      | Types.Buy -> compare a.price b.price
-      | Types.Sell -> compare b.price a.price
-    in
-    if pc <> 0 then pc else compare a.seq b.seq
-  in
-  let candidates = List.sort order (List.filter eligible !resting) in
-  let available = List.fold_left (fun a r -> a + r.q) 0 candidates in
-  if kind = Fok && available < qty then []
-  else begin
-    let trades = ref [] and remaining = ref qty in
-    List.iter
-      (fun r ->
-        if !remaining > 0 then begin
-          let fill = min !remaining r.q in
-          remaining := !remaining - fill;
-          r.q <- r.q - fill;
-          trades := (r.id, id, r.price, fill) :: !trades
-        end)
-      candidates;
-    resting := List.filter (fun r -> r.q > 0) !resting;
-    if kind = Gtc && !remaining > 0 then
-      resting := { seq; id; side; price; q = !remaining } :: !resting;
-    List.rev !trades
-  end
+open Model
 
 let fail step msg =
   Printf.printf "FAIL  step %d: %s\n" step msg;
   exit 1
-
-let total levels =
-  Book.Prices.fold
-    (fun _ q acc ->
-      Queue.fold (fun a (o : Types.order) -> a + o.qty) acc q)
-    levels 0
 
 let () =
   Random.init 42;
@@ -89,15 +46,9 @@ let () =
       trade_count := !trade_count + List.length got;
       live := id :: !live
     end;
-    (match Book.best_bid book, Book.best_ask book with
-     | Some (bp, _), Some (ap, _) when bp >= ap -> fail step "book is crossed"
-     | _ -> ());
-    if Book.Prices.exists (fun _ q -> Queue.is_empty q) book.Book.bids
-       || Book.Prices.exists (fun _ q -> Queue.is_empty q) book.Book.asks
-    then fail step "empty price level left in book";
-    let model_total = List.fold_left (fun a r -> a + r.q) 0 !resting in
-    if total book.Book.bids + total book.Book.asks <> model_total then
-      fail step "resting quantity differs from reference"
+    match invariant_error book resting with
+    | Some msg -> fail step msg
+    | None -> ()
   done;
   Printf.printf
     "PASS  stress: 5000 random steps (%d IOC, %d FOK of which %d killed), %d trades match reference\n"

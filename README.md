@@ -99,7 +99,7 @@ IOC and FOK orders never rest, so their ids cannot be cancelled. See `examples/t
 
 ## Roadmap
 
-- Journal every order and recover by replaying the log.
+- ~~Journal every order and recover by replaying the log.~~ Done, see Durability.
 - TCP gateway and risk checks.
 - Array-based price ladder to cut allocation.
 
@@ -111,3 +111,18 @@ Licensed under either of
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
 
 at your option.
+
+## Durability: journal and crash recovery
+
+`orderbook --journal exchange.log orders.txt` writes every command to a log **before** applying it, so the book can be rebuilt after a crash:
+
+    orderbook --journal exchange.log orders.txt    # run, logging each command
+    orderbook --journal exchange.log --status      # restart: replay the log, show the book
+
+- **Log commands, not results.** Matching is deterministic, so replaying the same commands in the same order rebuilds the same book. The CLI and the replay share one function (`Engine.apply`), so they cannot disagree.
+- **Record format:** `seq|payload|checksum`, one per line, with sequence numbers that must be consecutive.
+- **Torn writes:** if the process dies mid-write, the unfinished last record is detected (no newline, or bad checksum) and discarded on restart. Damage anywhere else is reported and the journal is not opened for appending.
+- **Durability levels:** every record is flushed to the operating system before the command is applied, which survives the process being killed (`kill -9`). By default each record is also `fsync`ed, which is needed to survive power loss (as far as I know macOS needs `F_FULLFSYNC` for a hard guarantee, which this does not use); `--no-sync` skips it for speed.
+- **After a crash:** a command that was logged but whose answer never reached the client is still replayed, so a client without an answer must check before retrying (a retry with the same id is rejected as a duplicate).
+
+How it is tested (`test/test_journal.ml`): a 3,000-command mixed workload is replayed and compared with the live book; a journal is cut at **every byte offset** and each cut must recover exactly the complete records before it; damaged records are detected in the middle and at the end of the file; and a reopened journal repairs its tail and continues the sequence. Run `examples/crash_demo.sh` to `kill -9` the program mid-run and recover.

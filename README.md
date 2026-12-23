@@ -48,6 +48,16 @@ Example: Asha and Bilal each sell 5 at 100, then Chen buys 7 at up to 101. Chen 
 
 The reference matcher is what made the optimisations below safe to attempt.
 
+### Property-based tests (QCheck)
+
+`test/test_qcheck.ml` generates thousands of random command sequences (limit, IOC, FOK and cancel orders) and checks three properties on each:
+
+1. The book agrees with the reference matcher on every trade and every cancel result, and keeps all its invariants after every step (never crossed, no empty price level, no cancelled order at the front of a queue, resting quantity equal to the reference).
+2. IOC and FOK orders never rest, quantity is conserved, and a FOK is filled completely or not at all.
+3. Every order's trades respect its limit price and price-time priority.
+
+When a property fails, QCheck shrinks the sequence to a minimal counterexample. I checked this by injecting a bug on purpose (a FOK liquidity check that ignored the limit price): it was reduced to three commands, two sells and a FOK buy.
+
 ## Benchmarks
 
 Machine: Apple M5, 16 GB RAM, macOS. OCaml 5.4.1, `dune exec --release bench/bench_mixed.exe`. Clock resolution is about 42 ns, so one-tick differences are not meaningful.

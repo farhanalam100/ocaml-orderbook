@@ -5,22 +5,22 @@
 (generate_opam_files true)
 
 (source
- (github username/reponame))
+ (github farhanalam100/ocaml-orderbook))
 
-(authors "Author Name <author@example.com>")
+(authors "Farhan Alam")
 
-(maintainers "Maintainer Name <maintainer@example.com>")
+(maintainers "Farhan Alam")
 
-(license LICENSE)
-
-(documentation https://url/to/documentation)
+(license "MIT OR Apache-2.0")
 
 (package
  (name orderbook)
- (synopsis "A short synopsis")
- (description "A longer description")
- (depends ocaml)
+ (synopsis "Price-time priority limit order book and matching engine")
+ (description
+  "A single-instrument limit order book in OCaml with limit, market, IOC and FOK orders, tested against a reference matcher.")
+ (depends
+  ocaml
+  mtime
+  (qcheck-core :with-test))
  (tags
-  ("add topics" "to describe" your project)))
-
-; See the complete stanza docs at https://dune.readthedocs.io/en/stable/reference/dune-project/index.html
+  (ocaml matching-engine order-book trading)))

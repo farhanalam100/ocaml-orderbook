@@ -41,7 +41,7 @@ Example: Asha and Bilal each sell 5 at 100, then Chen buys 7 at up to 101. Chen 
 
 ## Testing
 
-`dune test` runs 23 checks:
+`dune test` runs unit, randomised and property-based checks:
 
 - Unit tests for partial fills, sweeps across price levels with time priority, non-crossing orders, leftover quantity, cancels and market orders.
 - A randomised test: 5,000 random orders and cancels go to the book and to a deliberately simple reference matcher. After every step it checks that the trades are identical, the book is never crossed, no empty price level remains, and the resting quantity matches the reference.
@@ -93,7 +93,7 @@ IOC and FOK orders never rest, so their ids cannot be cancelled. See `examples/t
 
 - One instrument, one thread; no persistence, networking or risk checks.
 - Prices are positive integer ticks; quantities are positive integers.
-- Order ids must be unique (the command-line program enforces this; the library assumes it).
+- Order ids must be unique (`submit_checked` rejects a duplicate id; plain `submit` assumes uniqueness).
 - Cancelled orders behind a live one are freed in batches: the queues are rebuilt once dead orders outnumber live ones (and exceed 1,024), so memory stays bounded and cancel is O(1) amortised, with an occasional O(n) pause.
 - Maximum latencies include occasional garbage-collector pauses (see above).
 

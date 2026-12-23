@@ -8,6 +8,6 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.4
-      - run: opam install dune mtime --yes
+      - run: opam install . --deps-only --with-test --yes
       - run: opam exec -- dune build
       - run: opam exec -- dune test

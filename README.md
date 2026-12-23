@@ -56,7 +56,7 @@ The reference matcher is what made the optimisations below safe to attempt.
 2. IOC and FOK orders never rest, quantity is conserved, and a FOK is filled completely or not at all.
 3. Every order's trades respect its limit price and price-time priority.
 
-When a property fails, QCheck shrinks the sequence to a minimal counterexample. I checked this by injecting a bug on purpose (a FOK liquidity check that ignored the limit price): it was reduced to three commands, two sells and a FOK buy.
+When a property fails, QCheck shrinks the sequence to a minimal counterexample. I checked this by injecting a bug on purpose (a FOK liquidity check that ignored the limit price): it was reduced to a handful of commands: a few resting sell orders followed by a FOK buy.
 
 ## Benchmarks
 

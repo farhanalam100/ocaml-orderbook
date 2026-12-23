@@ -18,13 +18,14 @@ let show_cmd = function
 
 let gen_cmd =
   let open QCheck.Gen in
-  let side = oneofl [ Types.Buy; Types.Sell ] in
+  let side = map (fun b -> if b then Types.Buy else Types.Sell) bool in
   let order mk = map3 mk side (int_range 95 105) (int_range 1 10) in
-  frequency
-    [ (6, order (fun s p q -> Limit (s, p, q)));
-      (2, order (fun s p q -> Ioc (s, p, q)));
-      (2, order (fun s p q -> Fok (s, p, q)));
-      (2, map (fun k -> Cancel k) (int_range 0 1000)) ]
+  (* weights: 6 limit, 2 IOC, 2 FOK, 2 cancel *)
+  int_range 0 11 >>= fun w ->
+  if w < 6 then order (fun s p q -> Limit (s, p, q))
+  else if w < 8 then order (fun s p q -> Ioc (s, p, q))
+  else if w < 10 then order (fun s p q -> Fok (s, p, q))
+  else map (fun k -> Cancel k) (int_range 0 1000)
 
 (* Shrinking: first drop big chunks, then try removing each single command, so
    a failure is reduced to a sequence where every remaining command matters. *)

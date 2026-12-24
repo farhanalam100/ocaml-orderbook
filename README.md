@@ -127,3 +127,29 @@ at your option.
 
 How it is tested (`test/test_journal.ml`): a 3,000-command mixed workload is replayed and compared with the live book; a journal is cut at **every byte offset** and each cut must recover exactly the complete records before it; damaged records are detected in the middle and at the end of the file; and a reopened journal repairs its tail and continues the sequence. Run `examples/crash_demo.sh` to `kill -9` the program mid-run and recover.
 
+
+## What durability costs
+
+`bench/bench_journal.ml` runs the same 300,000-command stream (limit, IOC, market and cancel orders) several ways. Measured on Apple M5, 16 GB RAM, release build. Each row is the median of three runs by throughput, with the latencies from that run.
+
+| Mode | Throughput | p50 | p99 | p99.9 |
+|---|---|---|---|---|
+| No journal | 3.22M ops/s | 167 ns | 458 ns | 1,042 ns |
+| Journal, flush each command | 228k ops/s | 4,042 ns | 6,791 ns | 42,083 ns |
+| Journal, flush, batch of 256 | 777k ops/s | 302 µs | 433 µs | 5.1 ms |
+| Journal, **fsync each command** | 24.8k ops/s | 36.8 µs | 64.8 µs | 84.8 µs |
+| Journal, fsync, batch of 16 | 264k ops/s | 54.7 µs | 109 µs | 252 µs |
+| Journal, fsync, batch of 128 | 577k ops/s | 205 µs | 431 µs | 1.96 ms |
+| Journal, fsync, batch of 1,024 | 720k ops/s | 1.33 ms | 2.95 ms | 10.8 ms |
+
+For batched rows the latency is **per batch**: the time until every command in the batch is durable and its result can be returned. It is not per command.
+
+- **Logging costs about 14x** in throughput (3.22M to 228k ops/s), mostly one write call to the operating system per command.
+- **`fsync` on every command costs about another 9x** (228k to 24.8k ops/s).
+- **Group commit** (`Store.exec_batch`, `--batch N`) writes a batch, syncs once, then applies and acknowledges. With `fsync` it reaches 577k ops/s at a batch of 128 (23x the per-command `fsync` row) and 720k at 1,024 (29x). A batched `fsync` row beats the unbatched flush-only row because it also removes the per-command write call.
+- **The trade-off is waiting.** The time until a command is durable rises from 37 µs (one command per sync) to 205 µs (batch of 128) and 1.3 ms (batch of 1,024). Bigger batches buy throughput with latency. This benchmark feeds commands as fast as it can and does not model arrivals, so it does not show how queueing behaves under a real load.
+- **What is left is about 1 µs per command of journal work** (record encoding and checksum) on top of 0.3 µs for the engine itself, at the larger batch sizes. I have not profiled it yet, so I do not claim where the time goes.
+
+Caveats: on macOS, `fsync` does not force the drive's own cache to flush, so a truly power-loss-safe write is probably slower than the `fsync` rows show. Throughput varied between runs by up to about 9% (`fsync` each command: 24.3k to 29.1k ops/s). The 1,024 batch row has only about 290 batches, so its p99.9 is effectively the maximum. The workload is synthetic with a shallow book (prices 95 to 105), on one machine.
+
+Run it with `dune exec --release bench/bench_journal.exe`. To use group commit from the command line: `orderbook --journal exchange.log --batch 128 orders.txt`.

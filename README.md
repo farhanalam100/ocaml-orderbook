@@ -126,3 +126,44 @@ at your option.
 - **After a crash:** a command that was logged but whose answer never reached the client is still replayed, so a client without an answer must check before retrying (a retry with the same id is rejected as a duplicate).
 
 How it is tested (`test/test_journal.ml`): a 3,000-command mixed workload is replayed and compared with the live book; a journal is cut at **every byte offset** and each cut must recover exactly the complete records before it; damaged records are detected in the middle and at the end of the file; and a reopened journal repairs its tail and continues the sequence. Run `examples/crash_demo.sh` to `kill -9` the program mid-run and recover.
+
+## What durability costs
+
+`bench/bench_journal.ml` runs the same command stream (limit, IOC, market and cancel orders) three ways. Measured on MACHINE_HERE, release build:
+
+| Mode | Throughput | p50 | p99 | p99.9 |
+|---|---|---|---|---|
+| No journal | 2.98M orders/s | 167 ns | 583 ns | 1,000 ns |
+| Journal, flush only | 224k orders/s | 4,167 ns | 6,375 ns | 24,750 ns |
+| Journal + fsync each | 25.7k orders/s | 33,375 ns | 65,250 ns | 149,625 ns |
+
+- Logging every command costs about 13x in throughput, almost all of it one write call to the operating system per command.
+- `fsync` on every command costs about another 9x. On macOS, `fsync` does not force the drive's own cache to flush, so a truly power-loss-safe write is probably slower than this row shows.
+- Single runs; the max latency in each mode is dominated by operating-system scheduling and GC, not by the engine.
+
+Run it with `dune exec --release bench/bench_journal.exe`. The usual fix for the per-command cost is group
+## What durability costs
+
+`bench/r b
+`bench/bench_journal.ms o
+| Mode | Throughput | p50 | p99 | p99.9 |
+|---|---|---|---|---|
+| No journal | 2.98M orders/s | 167 ns
+cd ~/orderbook
+cat >> README.md << 'ORDERBOOK_EOF'
+
+## What durability costs
+
+`bench/bench_journal.ml` runs the same command stream (limit, IOC, market and cancel orders) three ways. Measured on MACHINE_HERE, release build:
+
+| Mode | Throughput | p50 | p99 | p99.9 |
+|---|---|---|---|---|
+| No journal | 2.98M orders/s | 167 ns | 583 ns | 1,000 ns |
+| Journal, flush only | 224k orders/s | 4,167 ns | 6,375 ns | 24,750 ns |
+| Journal + fsync each | 25.7k orders/s | 33,375 ns | 65,250 ns | 149,625 ns |
+
+- Logging every command costs about 13x in throughput, almost all of it one write call to the operating system per command.
+- `fsync` on every command costs about another 9x. On macOS, `fsync` does not force the drive's own cache to flush, so a truly power-loss-safe write is probably slower than this row shows.
+- Single runs; the max latency in each mode is dominated by operating-system scheduling and GC, not by the engine.
+
+Run it with `dune exec --release bench/bench_journal.exe`. The usual fix for the per-command cost is group commit (one write and one sync per batch of commands); it is on the roadmap.

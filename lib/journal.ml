@@ -114,13 +114,22 @@ let open_writer ~sync path ~next_seq =
   let oc = open_out_gen [ Open_wronly; Open_append; Open_creat; Open_binary ] 0o644 path in
   { oc; fd = Unix.descr_of_out_channel oc; next_seq; sync }
 
-(* The record is on disk (if sync) before this returns. *)
-let append w cmd =
+(* Put a record into the channel's buffer. It is NOT durable until [commit]. *)
+let append_nosync w cmd =
   output_string w.oc (encode w.next_seq cmd);
   output_char w.oc '\n';
-  flush w.oc;
-  if w.sync then Unix.fsync w.fd;
   w.next_seq <- w.next_seq + 1
+
+(* Push everything buffered to the operating system and, if sync is on, to disk.
+   One call can cover many records: that is group commit. *)
+let commit w =
+  flush w.oc;
+  if w.sync then Unix.fsync w.fd
+
+(* One record, durable (if sync) before this returns. *)
+let append w cmd =
+  append_nosync w cmd;
+  commit w
 
 let close w =
   flush w.oc;

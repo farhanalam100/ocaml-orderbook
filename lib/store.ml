@@ -31,4 +31,16 @@ let exec t cmd =
   Journal.append t.writer cmd;
   Engine.apply t.engine cmd
 
+(* Group commit: log every command in the batch, make the whole batch durable
+   with a single sync, and only then apply the commands and return their results.
+   Results (acknowledgements) are therefore never released before their records
+   are durable, but the cost of the sync is shared by the whole batch. *)
+let exec_batch t cmds =
+  match cmds with
+  | [] -> []
+  | _ ->
+      List.iter (Journal.append_nosync t.writer) cmds;
+      Journal.commit t.writer;
+      List.rev (List.fold_left (fun acc c -> Engine.apply t.engine c :: acc) [] cmds)
+
 let close t = Journal.close t.writer

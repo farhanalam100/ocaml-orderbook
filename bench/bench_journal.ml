@@ -1,7 +1,10 @@
-(* What does durability cost? The same command stream is run three ways:
-   1. engine only (no journal)
-   2. journal, each record flushed to the operating system (survives kill -9)
-   3. journal, each record also fsync'ed (the default; needed for power loss) *)
+(* What does durability cost? The same command stream is run several ways:
+   - engine only (no journal)
+   - journal, each record flushed to the operating system (survives kill -9)
+   - journal, each record also fsync'ed (the default; needed for power loss)
+   - the same, but group commit: one flush/fsync per batch of commands.
+   For batched rows the latency columns are per BATCH: the time until every
+   command in the batch is durable and its result can be returned. *)
 open Orderbook
 
 let now () = Mtime_clock.now_ns ()
@@ -47,6 +50,33 @@ let run name ~max_ops ~max_seconds exec cmds =
   Printf.printf "%-22s ops=%-7d %9.0f ops/s   p50 %8d ns  p99 %9d ns  p99.9 %10d ns  max %11d ns\n%!"
     name m (float_of_int m /. total_s) (pct 0.50) (pct 0.99) (pct 0.999) l.(m - 1)
 
+let run_batched name ~batch ~max_ops ~max_seconds exec_batch cmds =
+  let n = min max_ops (Array.length cmds) in
+  let n_batches = (n + batch - 1) / batch in
+  let lat = Array.make n_batches 0 in
+  let t0 = now () in
+  let ops = ref 0 and nb = ref 0 in
+  (try
+     for b = 0 to n_batches - 1 do
+       let first = b * batch in
+       let len = min batch (n - first) in
+       let chunk = Array.to_list (Array.sub cmds first len) in
+       let s = now () in
+       ignore (exec_batch chunk);
+       lat.(b) <- ns s (now ());
+       ops := first + len;
+       nb := b + 1;
+       if float_of_int (ns t0 (now ())) /. 1e9 > max_seconds then raise Exit
+     done
+   with Exit -> ());
+  let total_s = float_of_int (ns t0 (now ())) /. 1e9 in
+  let l = Array.sub lat 0 !nb in
+  Array.sort compare l;
+  let m = !nb in
+  let pct p = l.(min (m - 1) (int_of_float (p *. float_of_int m))) in
+  Printf.printf "%-22s ops=%-7d %9.0f ops/s   p50 %8d ns  p99 %9d ns  p99.9 %10d ns  max %11d ns\n%!"
+    name !ops (float_of_int !ops /. total_s) (pct 0.50) (pct 0.99) (pct 0.999) l.(m - 1)
+
 let file_size p = (Unix.stat p).Unix.st_size
 
 let with_store ~sync f =
@@ -65,11 +95,22 @@ let () =
   run "no journal" ~max_ops:300_000 ~max_seconds:60. (Engine.apply e) cmds;
   let size =
     with_store ~sync:false (fun s ->
-        run "journal, flush only" ~max_ops:300_000 ~max_seconds:60. (Store.exec s) cmds)
+        run "flush only" ~max_ops:300_000 ~max_seconds:60. (Store.exec s) cmds)
   in
   Printf.printf "  (journal file: %d bytes)\n%!" size;
-  let size =
-    with_store ~sync:true (fun s ->
-        run "journal + fsync each" ~max_ops:20_000 ~max_seconds:15. (Store.exec s) cmds)
-  in
-  Printf.printf "  (journal file: %d bytes)\n" size
+  ignore
+    (with_store ~sync:false (fun s ->
+         run_batched "flush only, batch 256" ~batch:256 ~max_ops:300_000 ~max_seconds:60.
+           (Store.exec_batch s) cmds));
+  ignore
+    (with_store ~sync:true (fun s ->
+         run "fsync each" ~max_ops:20_000 ~max_seconds:15. (Store.exec s) cmds));
+  List.iter
+    (fun batch ->
+      ignore
+        (with_store ~sync:true (fun s ->
+             run_batched
+               (Printf.sprintf "fsync, batch %d" batch)
+               ~batch ~max_ops:300_000 ~max_seconds:20. (Store.exec_batch s) cmds)))
+    [ 16; 128; 1024 ];
+  print_endline "(batched rows: latency columns are per batch, i.e. time until the batch is durable)"

@@ -27,20 +27,29 @@ let open_ ?(sync = true) path =
 
 let engine t = t.engine
 
+(* How many times the journal has been committed (one fsync each when sync is on). *)
+let commits t = t.writer.Journal.commits
+
 let exec t cmd =
   Journal.append t.writer cmd;
   Engine.apply t.engine cmd
 
-(* Group commit: log every command in the batch, make the whole batch durable
-   with a single sync, and only then apply the commands and return their results.
-   Results (acknowledgements) are therefore never released before their records
-   are durable, but the cost of the sync is shared by the whole batch. *)
-let exec_batch t cmds =
+(* Group commit, step 1: log every command of the batch and make the whole
+   batch durable with a single sync. Nothing is applied yet. *)
+let log_batch t cmds =
   match cmds with
-  | [] -> []
+  | [] -> ()
   | _ ->
       List.iter (Journal.append_nosync t.writer) cmds;
-      Journal.commit t.writer;
-      List.rev (List.fold_left (fun acc c -> Engine.apply t.engine c :: acc) [] cmds)
+      Journal.commit t.writer
+
+(* Step 2: apply one command that [log_batch] has already made durable. *)
+let apply t cmd = Engine.apply t.engine cmd
+
+(* Both steps for a batch: results are returned only after the batch is durable,
+   but the cost of the sync is shared by the whole batch. *)
+let exec_batch t cmds =
+  log_batch t cmds;
+  List.rev (List.fold_left (fun acc c -> apply t c :: acc) [] cmds)
 
 let close t = Journal.close t.writer

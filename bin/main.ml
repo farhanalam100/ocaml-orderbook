@@ -1,47 +1,10 @@
 open Orderbook
 
-let side_of_string = function
-  | "BUY" -> Some Types.Buy
-  | "SELL" -> Some Types.Sell
-  | _ -> None
-
 let print_trade (t : Types.trade) =
   Printf.printf "TRADE maker=%d taker=%d price=%d qty=%d\n"
     t.maker_id t.taker_id t.price t.qty
 
 let error line_no msg = Printf.printf "ERROR line %d: %s\n" line_no msg
-
-(* Turn one input line into a command: Ok None for blanks and comments. *)
-let parse_line line =
-  let words =
-    String.split_on_char ' ' (String.trim line) |> List.filter (fun s -> s <> "")
-  in
-  match words with
-  | [] -> Ok None
-  | w :: _ when w.[0] = '#' -> Ok None
-  | [ ((("LIMIT" | "IOC" | "FOK") as cmd)); id; side; price; qty ] -> (
-      match
-        (int_of_string_opt id, side_of_string side,
-         int_of_string_opt price, int_of_string_opt qty)
-      with
-      | Some id, Some side, Some price, Some qty when price > 0 && qty > 0 ->
-          Ok
-            (Some
-               (match cmd with
-                | "LIMIT" -> Engine.Limit { id; side; price; qty }
-                | "IOC" -> Engine.Ioc { id; side; price; qty }
-                | _ -> Engine.Fok { id; side; price; qty }))
-      | _ -> Error ("bad " ^ cmd ^ " order"))
-  | [ "MARKET"; id; side; qty ] -> (
-      match (int_of_string_opt id, side_of_string side, int_of_string_opt qty) with
-      | Some id, Some side, Some qty when qty > 0 ->
-          Ok (Some (Engine.Market { id; side; qty }))
-      | _ -> Error "bad MARKET order")
-  | [ "CANCEL"; id ] -> (
-      match int_of_string_opt id with
-      | Some id -> Ok (Some (Engine.Cancel { id }))
-      | None -> Error "bad CANCEL")
-  | _ -> Error "cannot parse line"
 
 let print_outcome line_no cmd (o : Engine.outcome) =
   List.iter print_trade o.trades;
@@ -132,7 +95,7 @@ let () =
            while true do
              let line = input_line ic in
              incr line_no;
-             (match parse_line line with
+             (match Protocol.parse_command line with
               | Ok None -> ()
               | Ok (Some cmd) -> pending := Cmd (!line_no, cmd) :: !pending; incr n_cmds
               | Error msg -> pending := Bad (!line_no, msg) :: !pending);

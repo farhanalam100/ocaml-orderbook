@@ -1,4 +1,4 @@
-(executable
- (public_name orderbook)
- (name main)
+(executables
+ (names main server_main)
+ (public_names orderbook orderbook-server)
  (libraries orderbook))

@@ -153,3 +153,26 @@ For batched rows the latency is **per batch**: the time until every command in t
 Caveats: on macOS, `fsync` does not force the drive's own cache to flush, so a truly power-loss-safe write is probably slower than the `fsync` rows show. Throughput varied between runs by up to about 9% (`fsync` each command: 24.3k to 29.1k ops/s). The 1,024 batch row has only about 290 batches, so its p99.9 is effectively the maximum. The workload is synthetic with a shallow book (prices 95 to 105), on one machine.
 
 Run it with `dune exec --release bench/bench_journal.exe`. To use group commit from the command line: `orderbook --journal exchange.log --batch 128 orders.txt`.
+
+## TCP gateway
+
+`orderbook-server` lets many clients trade over TCP with the same text commands as the command-line program, on top of the journal and group commit.
+
+    dune exec orderbook-server -- --journal exchange.log --port 7777
+    nc localhost 7777
+    LIMIT 1 SELL 100 5
+    ACK 1
+
+Replies, one per line: `ACK <id>` (accepted **and durable**), `TRADE maker=.. taker=.. price=.. qty=..` (sent to both sides), `EXPIRED <id> qty=<n>` (IOC), `KILLED <id>` (FOK), `CANCEL <id> ok|unknown`, `REJECT <id> duplicate`, `BOOK bid=<p>x<q>|none ask=<p>x<q>|none` (answer to `BOOK`), `ERROR <message>`. `QUIT` closes the connection after the replies to earlier commands.
+
+How it works:
+
+- **One thread, one event loop** (`Unix.select`). No locks, and a single deterministic order of commands.
+- **Group commit across clients.** Each pass gathers the lines that have arrived from all clients (one line per client per round, so a busy client cannot starve the others, up to `--max-batch`), writes them to the journal with **one sync**, and only then applies each command and replies. Nothing is applied or acknowledged before the sync. Batch size comes from the load: no timers.
+- **Replies reflect order.** Replies, and `BOOK`, see exactly the commands before them in the stream.
+- **Defensive:** lines over 4 KB are refused, a client that leaves 1 MB of replies unread is dropped, at most 500 connections, a client that stops sending still gets the replies to what it already sent. If the journal cannot be written, the server stops rather than acknowledge anything it could not log.
+- **Restart:** the journal rebuilds the book and the set of used ids, so a retried id after a crash is rejected as a duplicate.
+
+Not here yet: **no authentication or TLS**, so any client may cancel any order. The server listens on `127.0.0.1` by default; do not expose it. Resting orders stay when their owner disconnects. Maker notifications are only sent for orders placed in the current run (the journal does not record who owned an order).
+
+Tests (`test/test_server.ml`) use real sockets: trades notify both sides and nobody else, split and pipelined lines, 10 clients sharing one sync, the batch cap with many clients, early close, `QUIT`, oversized lines, and restart recovery. Load test: `dune exec bench/loadgen.exe -- --port 7777 --clients 8 --orders 20000 --window 64` against a running server prints throughput and the latency from sending an order to its durable `ACK`.

@@ -108,11 +108,12 @@ type writer = {
   fd : Unix.file_descr;
   mutable next_seq : int;
   sync : bool;
+  mutable commits : int;  (* number of commit calls: one sync each when sync is on *)
 }
 
 let open_writer ~sync path ~next_seq =
   let oc = open_out_gen [ Open_wronly; Open_append; Open_creat; Open_binary ] 0o644 path in
-  { oc; fd = Unix.descr_of_out_channel oc; next_seq; sync }
+  { oc; fd = Unix.descr_of_out_channel oc; next_seq; sync; commits = 0 }
 
 (* Put a record into the channel's buffer. It is NOT durable until [commit]. *)
 let append_nosync w cmd =
@@ -124,7 +125,8 @@ let append_nosync w cmd =
    One call can cover many records: that is group commit. *)
 let commit w =
   flush w.oc;
-  if w.sync then Unix.fsync w.fd
+  if w.sync then Unix.fsync w.fd;
+  w.commits <- w.commits + 1
 
 (* One record, durable (if sync) before this returns. *)
 let append w cmd =

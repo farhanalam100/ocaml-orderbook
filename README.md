@@ -176,3 +176,21 @@ How it works:
 Not here yet: **no authentication or TLS**, so any client may cancel any order. The server listens on `127.0.0.1` by default; do not expose it. Resting orders stay when their owner disconnects. Maker notifications are only sent for orders placed in the current run (the journal does not record who owned an order).
 
 Tests (`test/test_server.ml`) use real sockets: trades notify both sides and nobody else, split and pipelined lines, 10 clients sharing one sync, the batch cap with many clients, early close, `QUIT`, oversized lines, and restart recovery. Load test: `dune exec bench/loadgen.exe -- --port 7777 --clients 8 --orders 20000 --window 64` against a running server prints throughput and the latency from sending an order to its durable `ACK`.
+
+## Network gateway performance
+
+Measured on Apple M5, 16 GB RAM with `run_net_bench.sh` (`sh bench/run_net_bench.sh`; it builds with `--release` and starts its own server). Server and load generator ran on the same machine over loopback; every order is a limit order and **an `ACK` means the order is already in the journal**. Latency is measured from sending an order to receiving its `ACK`.
+
+| Run | Clients x in flight | Throughput | Ack p50 | Ack p99 | Commands per sync |
+|---|---|---|---|---|---|
+| A: one order at a time, `fsync` on | 1 x 1 | 15.2k orders/s | 62 us | 124 us | 1 |
+| B: pipelined, `fsync` on (median of 3) | 8 x 64 | 296k orders/s | 1,503 us | 4,295 us | 255 |
+| C: as B, `fsync` off (one run) | 8 x 64 | 336k orders/s | 1,294 us | 4,182 us | 254 (flushes) |
+
+The three B runs gave 296k to 303k orders/s.
+
+- **Group commit across clients.** In run B, 160,000 commands needed 628 syncs instead of 160,000, and throughput went from 15.2k to 296k orders/s (19.5x). Batches form from the load: there are no timers and no tuning.
+- **Throughput is bought with latency.** The median ack rises from 62 us to about 1.5 ms. That is queueing, not the sync: 8 x 64 = 512 orders are in flight at about 296k orders/s, so each waits about 1.7 ms behind the others (512 / 296,000). A smaller window gives a lower latency.
+- **`fsync` is a small part of the cost at this load.** Turning it off (run C) raises throughput by about 13%, because 255 commands share every sync.
+
+Caveats: the load generator is single-threaded and shares the machine with the server, so it may understate what the server alone can do (not measured). Loopback is not a real network. On macOS, `fsync` does not force the drive's own cache to flush, so a truly power-loss-safe sync is probably slower. The orders cross a shallow book (prices 95 to 105). Every run, including the `fsync`-off one, shows the same worst case of about 22 ms (p99.9 is almost equal to the maximum); I suspect a start-up effect but have not investigated, so only p99 is quoted above.

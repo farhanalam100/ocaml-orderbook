@@ -1,0 +1,14 @@
+lib: [
+  "_build/install/default/lib/orderbook/META"
+  "_build/install/default/lib/orderbook/dune-package"
+  "_build/install/default/lib/orderbook/opam"
+]
+bin: [
+  "_build/install/default/bin/orderbook"
+  "_build/install/default/bin/orderbook-server"
+]
+doc: [
+  "_build/install/default/doc/orderbook/LICENSE-APACHE"
+  "_build/install/default/doc/orderbook/LICENSE-MIT"
+  "_build/install/default/doc/orderbook/README.md"
+]

@@ -98,8 +98,6 @@ IOC and FOK orders never rest, so their ids cannot be cancelled. See `examples/t
 - Maximum latencies include occasional garbage-collector pauses (see above).
 
 ## Roadmap
-
-- ~~Journal every order and recover by replaying the log.~~ Done, see Durability.
 - TCP gateway and risk checks.
 - Array-based price ladder to cut allocation.
 
